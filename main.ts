@@ -1,79 +1,59 @@
-'use strict';
-// Byte-exact line reversal.
-//
-// Reads the single .in file from MAKEFUN_INPUT_DIR (default /input),
-// reverses the order of its lines, and writes <id>.out to
-// MAKEFUN_OUTPUT_DIR (default /output) synchronously.
-//
-// Only byte 0x0A ends a line. Everything else (CR, NUL, BOM bytes,
-// multi-byte UTF-8) is content and is copied verbatim, because the
-// whole transform works on the raw Buffer and never decodes text.
-// A trailing LF ends the last line and adds no empty line after it;
-// a last line without LF still counts and gains one in the output.
-// Empty input produces an empty output file.
+const fs = require('fs');
+const path = require('path');
 
-const fs = require('node:fs');
-const path = require('node:path');
+const inputDir = process.env.MAKEFUN_INPUT_DIR || '/input';
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
-const LF = 0x0a;
+const inputName = fs.readdirSync(inputDir).find((name) => {
+  if (!name.endsWith('.in')) return false;
+  const info = fs.statSync(path.join(inputDir, name), {
+    throwIfNoEntry: false,
+  });
+  return info !== undefined && info.isFile();
+});
 
-function reverseLines(input) {
-  const size = input.length;
-  if (size === 0) return Buffer.alloc(0);
+if (inputName === undefined) {
+  throw new Error('Expected an .in file in the input directory');
+}
 
-  const endsWithLF = input[size - 1] === LF;
+const input = fs.readFileSync(path.join(inputDir, inputName));
+const hasFinalLF = input.length > 0 && input[input.length - 1] === 0x0a;
+const extraByte = input.length > 0 && !hasFinalLF ? 1 : 0;
+const output = Buffer.allocUnsafe(input.length + extraByte);
+let written = 0;
 
-  // Count lines: one per LF, plus a final unterminated line if present.
-  let lineCount = 0;
-  for (let i = input.indexOf(LF); i !== -1; i = input.indexOf(LF, i + 1)) {
-    lineCount++;
-  }
-  if (!endsWithLF) lineCount++;
+if (input.length > 0) {
+  // A final LF terminates the last line; it is not an extra empty line.
+  let end = input.length - (hasFinalLF ? 1 : 0);
 
-  // Record where each line starts. starts[lineCount] is a sentinel
-  // one past the last content byte (excluding the final LF, if any).
-  const starts = new Uint32Array(lineCount + 1);
-  let line = 0;
-  let pos = 0;
-  for (;;) {
-    starts[line++] = pos;
-    const nl = input.indexOf(LF, pos);
-    if (nl === -1) break;
-    pos = nl + 1;
-    if (pos === size) break; // trailing LF: no extra empty line
-  }
-  starts[lineCount] = endsWithLF ? size - 1 : size;
+  for (let i = end - 1; i >= 0; i--) {
+    if (input[i] !== 0x0a) continue;
 
-  // Output is input-sized, plus one LF when the input lacked a final one.
-  const output = Buffer.allocUnsafe(endsWithLF ? size : size + 1);
-  let out = 0;
-  for (let i = lineCount - 1; i >= 0; i--) {
-    const start = starts[i];
-    // Line content runs to the next line's start minus its LF,
-    // or to the sentinel for the last line.
-    const end = i + 1 < lineCount ? starts[i + 1] - 1 : starts[lineCount];
-    if (end > start) {
-      input.copy(output, out, start, end);
-      out += end - start;
+    const lineLength = end - i - 1;
+    if (lineLength === 1) {
+      output[written++] = input[i + 1];
+    } else if (lineLength > 1) {
+      input.copy(output, written, i + 1, end);
+      written += lineLength;
     }
-    output[out++] = LF;
+    output[written++] = 0x0a;
+    end = i;
   }
-  // Every output byte must have been written exactly once.
-  if (out !== output.length) throw new Error('internal length mismatch');
-  return output;
+
+  // Emit the first input line, which has no preceding LF.
+  if (end === 1) {
+    output[written++] = input[0];
+  } else if (end > 1) {
+    input.copy(output, written, 0, end);
+    written += end;
+  }
+  output[written++] = 0x0a;
 }
 
-function main() {
-  const inputDir = process.env.MAKEFUN_INPUT_DIR || '/input';
-  const outputDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
-  const names = fs.readdirSync(inputDir).sort();
-  const inputName = names.find((name) => name.endsWith('.in')) || names[0];
-  if (!inputName) throw new Error('no input file in ' + inputDir);
-  const id = inputName.endsWith('.in') ? inputName.slice(0, -3) : inputName;
-  const input = fs.readFileSync(path.join(inputDir, inputName));
-  const output = reverseLines(input);
-  fs.mkdirSync(outputDir, { recursive: true });
-  fs.writeFileSync(path.join(outputDir, id + '.out'), output);
+if (written !== output.length) {
+  throw new Error('Output length mismatch');
 }
 
-main();
+fs.mkdirSync(outputDir, { recursive: true });
+const outputName = inputName.slice(0, -3) + '.out';
+fs.writeFileSync(path.join(outputDir, outputName), output);
