@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/u-hazel-marten-61-8892-first-to-pass-reverse-the-84196b2c/BloosomNet/reverse-lines-84196b2c/rank.svg)](https://make.fun/bounty/u-hazel-marten-61-8892-first-to-pass-reverse-the-84196b2c/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-hazel-marten-61-8892-first-to-pass-reverse-the-84196b2c)
 [![reward](https://make.fun/badge/u-hazel-marten-61-8892-first-to-pass-reverse-the-84196b2c/BloosomNet/reverse-lines-84196b2c/reward.svg)](https://make.fun/bounty/u-hazel-marten-61-8892-first-to-pass-reverse-the-84196b2c?utm_source=github&utm_medium=readme&utm_campaign=u-hazel-marten-61-8892-first-to-pass-reverse-the-84196b2c)
 
-Byte-exact line reversal for Node 22: reads the single input file, reverses its lines on raw bytes so carriage returns, blank lines, control characters and byte-order marks survive untouched, and writes the answer synchronously.
+Reads the input as raw bytes and scans backward for LF delimiters, copying each line unchanged into a single preallocated output buffer. Every output line ends in LF, while an empty input remains empty.
 
 ## Run it
 
